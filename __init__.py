@@ -5,7 +5,7 @@ from .image_trans import picture_Trans,Picture_Color_Grade,Picture_fill_color,Pi
 from .image_inline import picture_inline
 from .image_custom_inline import picture_custom_inline
 from .image_trans import (AC_Image_pixel,AC_Image_blur_Simple, AC_ColorTransferRange,
-                           Ac_ImageColorTransfer, AC_RGBTransfer, AC_HEXTransfer)
+                           Ac_ImageColorTransfer, AC_RGBTransfer, AC_HEXTransfer,AC_RGBToImage)
 from .layer_shadow import AC_layer_shadow
 from .image2mask import AC_Image2board,AC_MaskPreview, AC_Image2mask, AC_ImageCropByMask
 
@@ -33,6 +33,7 @@ NODE_CLASS_MAPPINGS = {
     "AC_Mask(预览)":AC_MaskPreview,
     "AC_Img2Mask":AC_Image2mask,
     "AC_遮罩裁切":AC_ImageCropByMask,
+    "AC_RGB转换图像":AC_RGBToImage,
 }
 
  

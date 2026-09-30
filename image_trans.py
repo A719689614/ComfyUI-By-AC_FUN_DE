@@ -383,6 +383,36 @@ class AC_HEXTransfer(AC_FUN):
         except Exception:
             return ("0,0,0",)
 
+# 通过HEX颜色生成图像
+class AC_RGBToImage(AC_FUN):
+    @classmethod
+    def INPUT_TYPES(self):
+        return {
+            "required": {
+                "hex": ("STRING", {"default": "#FF0000"}),
+                "width": ("INT", {"default": 512, "min": 1, "max": 8192, "step": 1}),
+                "height": ("INT", {"default": 512, "min": 1, "max": 8192, "step": 1}),
+            }
+        }
+    
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = 'rgb_to_image'
+    
+    def rgb_to_image(self, hex, width, height):
+        try:
+            h = hex.strip().lstrip("#").strip().lower()
+            if len(h) == 3:
+                h = "".join(c * 2 for c in h)
+            if len(h) != 6:
+                raise ValueError(f"Invalid hex length: {hex}")
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+        except Exception as e:
+            print(f"[AC_RGBToImage] invalid hex '{hex}', fallback to white. error: {e}")
+            r, g, b = 255, 255, 255
+        image = Image.new("RGB", (width, height), (r, g, b))
+        return (pil2tensor(image),)
+
+
 if __name__ == '__main__':
     
     pass
