@@ -1,3 +1,2 @@
-pathlib
+mediapipe
 argparse
-__future__
