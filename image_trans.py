@@ -4,6 +4,23 @@ from .image_factory import pil2tensor, tensor2pil, recolor_image, transfer_rgb
 from  PIL import Image,ImageFilter
 import cv2
 import numpy as np
+import os
+
+_HAAR_FACE = cv2.CascadeClassifier(
+    os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
+)
+
+_MP_SOLUTIONS = False
+_MP_TASKS = False
+_mp = None
+try:
+    import mediapipe as _mp
+    if hasattr(_mp, "solutions"):
+        _MP_SOLUTIONS = True
+    elif hasattr(_mp, "tasks") and hasattr(_mp.tasks, "vision"):
+        _MP_TASKS = True
+except Exception:
+    pass
 
 # def Hex_to_RGB(inhex) -> tuple:
 #     rval = inhex[1:3]
@@ -411,6 +428,139 @@ class AC_RGBToImage(AC_FUN):
             r, g, b = 255, 255, 255
         image = Image.new("RGB", (width, height), (r, g, b))
         return (pil2tensor(image),)
+
+
+class AC_PersonHeadCrop(AC_FUN):
+    methods = ["auto", "mediapipe", "haar"]
+
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {
+            "image": ("IMAGE",),
+            "method": (s.methods,),
+            "mp_model_selection": ("INT", {"default": 1, "min": 0, "max": 1, "step": 1}),
+            "mp_min_confidence": ("FLOAT", {"default": 0.5, "min": 0.1, "max": 1.0, "step": 0.05}),
+            "haar_scale_factor": ("FLOAT", {"default": 1.1, "min": 1.0, "max": 3.0, "step": 0.05}),
+            "haar_min_neighbors": ("INT", {"default": 5, "min": 1, "max": 20, "step": 1}),
+            "haar_min_face_size": ("INT", {"default": 50, "min": 10, "max": 500, "step": 5}),
+            "expand_top": ("FLOAT", {"default": 1.2, "min": 0.0, "max": 5.0, "step": 0.1}),
+            "expand_side": ("FLOAT", {"default": 1.2, "min": 0.0, "max": 5.0, "step": 0.1}),
+            "expand_bottom": ("FLOAT", {"default": 1.2, "min": 0.0, "max": 5.0, "step": 0.1}),
+        }}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "crop_head"
+
+    def _detect_mediapipe(self, cv_img, h, w, mp_model_selection, mp_min_confidence):
+        if _MP_SOLUTIONS:
+            mp_face_detection = _mp.solutions.face_detection
+            with mp_face_detection.FaceDetection(
+                model_selection=mp_model_selection,
+                min_detection_confidence=mp_min_confidence,
+            ) as detector:
+                rgb_img = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
+                result = detector.process(rgb_img)
+                if not result.detections:
+                    return None
+                det = sorted(result.detections, key=lambda d: d.score[0], reverse=True)[0]
+                bbox = det.location_data.relative_bounding_box
+                x1 = int(bbox.xmin * w)
+                y1 = int(bbox.ymin * h)
+                bw = int(bbox.width * w)
+                bh = int(bbox.height * h)
+                return (x1, y1, bw, bh)
+
+        if _MP_TASKS:
+            model_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+            os.makedirs(model_dir, exist_ok=True)
+            model_path = os.path.join(model_dir, "face_detector.task")
+            if not os.path.exists(model_path):
+                try:
+                    import urllib.request
+                    url = "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/face_detector.task"
+                    urllib.request.urlretrieve(url, model_path)
+                except Exception:
+                    return None
+            try:
+                bo = _mp.tasks.BaseOptions(model_asset_path=model_path)
+                fdo = _mp.tasks.vision.FaceDetectorOptions(
+                    base_options=bo,
+                    running_mode=_mp.tasks.vision.RunningMode.IMAGE,
+                    min_detection_confidence=mp_min_confidence,
+                )
+                detector = _mp.tasks.vision.FaceDetector.create_from_options(fdo)
+                rgb_img = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
+                mp_img = _mp.Image(image_format=_mp.ImageFormat.SRGB, data=rgb_img)
+                result = detector.detect(mp_img)
+                detector.close()
+                if not result.detections:
+                    return None
+                det = sorted(result.detections, key=lambda d: d.categories[0].score, reverse=True)[0]
+                bb = det.bounding_box
+                return (bb.origin_x, bb.origin_y, bb.width, bb.height)
+            except Exception as e:
+                print(f"[AC_PersonHeadCrop] mediapipe tasks detect err: {e}")
+                return None
+
+        return None
+
+    def _detect_haar(self, cv_img, haar_scale_factor, haar_min_neighbors, haar_min_face_size):
+        gray = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+        faces = _HAAR_FACE.detectMultiScale(
+            gray,
+            scaleFactor=haar_scale_factor,
+            minNeighbors=haar_min_neighbors,
+            minSize=(haar_min_face_size, haar_min_face_size),
+        )
+        if len(faces) == 0:
+            return None
+        faces = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)
+        fx, fy, fw, fh = faces[0]
+        return (int(fx), int(fy), int(fw), int(fh))
+
+    def crop_head(self, image, method, mp_model_selection, mp_min_confidence,
+                  haar_scale_factor, haar_min_neighbors, haar_min_face_size,
+                  expand_top, expand_side, expand_bottom):
+        batches = []
+        for i in range(image.shape[0]):
+            pil_img = tensor2pil(image[i:i+1])
+            cv_img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+            h, w = cv_img.shape[:2]
+
+            bbox = None
+            used = method
+
+            if method == "auto":
+                if _MP_SOLUTIONS or _MP_TASKS:
+                    bbox = self._detect_mediapipe(cv_img, h, w, mp_model_selection, mp_min_confidence)
+                    used = "mediapipe" if bbox is not None else "haar"
+                if bbox is None:
+                    bbox = self._detect_haar(cv_img, haar_scale_factor, haar_min_neighbors, haar_min_face_size)
+            elif method == "mediapipe":
+                bbox = self._detect_mediapipe(cv_img, h, w, mp_model_selection, mp_min_confidence)
+                if bbox is None:
+                    bbox = self._detect_haar(cv_img, haar_scale_factor, haar_min_neighbors, haar_min_face_size)
+                    used = "haar(fallback)"
+            else:
+                bbox = self._detect_haar(cv_img, haar_scale_factor, haar_min_neighbors, haar_min_face_size)
+
+            if bbox is None:
+                # print(f"[AC_PersonHeadCrop] no face detected ({used}), returning original image")
+                batches.append(image[i:i+1])
+                continue
+
+            fx, fy, fw, fh = bbox
+            x1 = max(0, int(fx - fw * expand_side))
+            y1 = max(0, int(fy - fh * expand_top))
+            x2 = min(w, int(fx + fw + fw * expand_side))
+            y2 = min(h, int(fy + fh + fh * expand_bottom))
+
+            crop_img = cv_img[y1:y2, x1:x2]
+            crop_rgb = cv2.cvtColor(crop_img, cv2.COLOR_BGR2RGB)
+            crop_pil = Image.fromarray(crop_rgb)
+            batches.append(pil2tensor(crop_pil))
+
+        return (torch.cat(batches, dim=0),)
 
 
 if __name__ == '__main__':
