@@ -563,6 +563,67 @@ class AC_PersonHeadCrop(AC_FUN):
         return (torch.cat(batches, dim=0),)
 
 
+class AC_StepImage(AC_FUN):
+    mode = ["crop_bottom", "y_only_stretch", "proportion_stretch"]
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {
+            "image": ("IMAGE",),
+            "step": ("INT", {"default": 12, "min": 1, "max": 512, "step": 1}),
+            "count": ("INT", {"default": 5, "min": 1, "max": 20, "step": 1}),
+            "base_height": ("INT", {"default": 1024, "min": 1, "max": 8192, "step": 1}),
+            "mode": (s.mode,),
+        }}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "step_image"
+
+    def step_image(self, image, step=12, count=5, base_height=1024, mode="crop_bottom"):
+        pil = tensor2pil(image).convert("RGB")
+        src_w, src_h = pil.size
+
+        if mode == "crop_bottom":
+            images = []
+            for i in range(count):
+                cut = min(i * step, src_h - 1)
+                crop_h = src_h - cut
+                cropped = pil.crop((0, 0, src_w, crop_h))
+                images.append(cropped)
+
+            total_width = src_w * count
+            canvas = Image.new("RGB", (total_width, base_height), (255, 255, 255))
+
+            x = 0
+            for img in images:
+                y = base_height - img.height
+                canvas.paste(img, (x, y))
+                x += src_w
+        else:
+            images = []
+            col_widths = []
+            for i in range(count):
+                h = base_height + i * step
+                if mode == "proportion_stretch":
+                    w = int(round(src_w * h / src_h))
+                else:
+                    w = src_w
+                resized = pil.resize((w, h), Image.LANCZOS)
+                images.append(resized)
+                col_widths.append(w)
+
+            total_width = sum(col_widths)
+            max_height = max(img.height for img in images)
+            canvas = Image.new("RGB", (total_width, max_height), (255, 255, 255))
+
+            x = 0
+            for img in images:
+                y = max_height - img.height
+                canvas.paste(img, (x, y))
+                x += img.width
+
+        return (pil2tensor(canvas),)
+
+
 if __name__ == '__main__':
     
     pass
