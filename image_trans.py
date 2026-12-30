@@ -624,6 +624,41 @@ class AC_StepImage(AC_FUN):
         return (pil2tensor(canvas),)
 
 
+class AC_SoftImage(AC_FUN):
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {
+            "image": ("IMAGE",),
+            "mask": ("MASK",),
+            "soft": ("INT", {"default": 3, "min": 1, "max": 20, "step": 1}),
+            "direction": (["inward", "outward", "both"],),
+        }}
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "soft_image"
+
+    def soft_image(self, image, mask, soft=3, direction="inward"):
+        pil = tensor2pil(image).convert("RGB")
+        rgb = np.array(pil).astype(np.float32) / 255.0
+
+        alpha = mask.cpu().numpy().squeeze() * 255.0
+        alpha = np.clip(alpha, 0, 255).astype(np.uint8)
+
+        k = max(1, int(soft))
+        if direction in ("inward", "outward"):
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
+            if direction == "inward":
+                alpha = cv2.erode(alpha, kernel, iterations=1)
+            else:
+                alpha = cv2.dilate(alpha, kernel, iterations=1)
+
+        if soft > 0:
+            alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=float(soft) * 0.8)
+
+        alpha_f = alpha.astype(np.float32) / 255.0
+        rgba = np.dstack([rgb, alpha_f[..., None]])
+        out = torch.from_numpy(np.clip(rgba, 0, 1).astype(np.float32)).unsqueeze(0)
+        return (out,)
+
+
 if __name__ == '__main__':
-    
     pass

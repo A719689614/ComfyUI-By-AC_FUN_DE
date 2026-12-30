@@ -6,7 +6,7 @@ from .image_inline import picture_inline
 from .image_custom_inline import picture_custom_inline
 from .image_trans import (AC_Image_pixel,AC_Image_blur_Simple, AC_ColorTransferRange,
                            Ac_ImageColorTransfer, AC_RGBTransfer, AC_HEXTransfer,AC_RGBToImage,
-                           AC_PersonHeadCrop, AC_StepImage)
+                           AC_PersonHeadCrop, AC_StepImage,AC_SoftImage)
 from .layer_shadow import AC_layer_shadow
 from .image2mask import AC_Image2board,AC_MaskPreview, AC_Image2mask, AC_ImageCropByMask
 
@@ -37,4 +37,5 @@ NODE_CLASS_MAPPINGS = {
     "AC_RGB转换图像":AC_RGBToImage,
     "AC_人像裁切":AC_PersonHeadCrop,
     "AC_梯度增高拼接":AC_StepImage,
+    "AC_羽化边缘":AC_SoftImage,
 }
